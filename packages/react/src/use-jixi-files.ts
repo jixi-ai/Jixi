@@ -3,6 +3,7 @@ import { JixiError } from '@jixi/js'
 import type {
   CreateFileInput,
   JixiFile,
+  MoveFileInput,
   UpdateFileInput,
   UploadFileOptions,
   WriteFileInput,
@@ -70,6 +71,12 @@ export function useJixiFiles(appId: string): JixiFilesResult {
     return result
   }, [client, appId, run, reload])
 
+  const move = useCallback(async (fileId: string, input: MoveFileInput = {}) => {
+    const result = await run(() => client.moveFile(appId, fileId, input))
+    if (result) await reload()
+    return result
+  }, [client, appId, run, reload])
+
   const remove = useCallback(async (fileId: string) => {
     const result = await run(() => client.deleteFile(appId, fileId))
     await reload()
@@ -91,6 +98,7 @@ export function useJixiFiles(appId: string): JixiFilesResult {
     write,
     upload,
     update,
+    move,
     remove,
     reset,
   }

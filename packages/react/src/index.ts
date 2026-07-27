@@ -27,6 +27,7 @@ export type {
   FileChunkQuery,
   JixiFile,
   JixiFileChunk,
+  MoveFileInput,
   UpdateFileInput,
   UploadFileOptions,
   WriteFileInput,

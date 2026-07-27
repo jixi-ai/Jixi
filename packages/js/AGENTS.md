@@ -27,6 +27,7 @@ class JixiClient {
   writeFile(appId: string, input: WriteFileInput): Promise<JixiFile>
   uploadFile(appId: string, fileId: string, file: Blob, options?: UploadFileOptions): Promise<JixiFile>
   updateFile(appId: string, fileId: string, input: UpdateFileInput): Promise<JixiFile>
+  moveFile(appId: string, fileId: string, input?: MoveFileInput): Promise<JixiFile>
   deleteFile(appId: string, fileId: string): Promise<unknown>
   listFileChunks(appId: string, fileId: string, options?: FileChunkQuery): Promise<JixiFileChunk[]>
   getFileEvents(appId: string, options?: EventStreamOptions): Promise<FileEventStream>
@@ -104,12 +105,13 @@ const created = await client.createFile(appId, {
 })
 
 await client.uploadFile(appId, created.id!, fileBlob, { filename: 'notes.txt' })
+await client.moveFile(appId, created.id!, { destinationParentId: folderId })
 const chunks = await client.listFileChunks(appId, created.id!, { page: 1, perPage: 50 })
 await client.deleteFile(appId, created.id!)
 ```
 
 Additional methods cover hierarchy/children, write by path, upload string data,
-replace content, download URL generation, frame URL generation, chunk counts,
+replace content, move/rename without re-ingest, download URL generation, frame URL generation, chunk counts,
 chunk pages, cursor chunk seek, all chunks, and file ingest events.
 
 ```ts

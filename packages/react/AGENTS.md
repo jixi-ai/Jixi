@@ -160,7 +160,7 @@ const { events, transcript, interimText, fileId, isStreaming, isComplete, error,
 Loads and mutates files for an application. Wraps the `@jixi/js` file methods.
 
 ```ts
-const { files, reload, create, write, upload, update, remove, isLoading, error } =
+const { files, reload, create, write, upload, update, move, remove, isLoading, error } =
   useJixiFiles(appId)
 ```
 
@@ -169,6 +169,7 @@ const { files, reload, create, write, upload, update, remove, isLoading, error }
 - `write(input)` — write content at a path
 - `upload(fileId, file, options?)` — multipart upload into an existing file
 - `update(fileId, input)` — update file metadata
+- `move(fileId, input?)` — move/rename a file or folder without re-ingest
 - `remove(fileId)` — delete a file
 
 ### `useJixiFile(appId, fileId)`

@@ -229,8 +229,23 @@ export interface WriteFileInput {
   waitForIngest?: boolean
 }
 
-export interface UploadFileOptions {
+export interface MoveFileInput {
+  destinationParentId?: string
+  destinationPath?: string[]
+  name?: string
+  overwrite?: boolean
+}
+
+export interface FileIngestWaitOptions {
+  waitForIngest?: boolean
+  waitTimeoutMs?: number
+  waitPollIntervalMs?: number
+}
+
+export interface UploadFileOptions extends FileIngestWaitOptions {
   filename?: string
+  multipartThresholdBytes?: number
+  forceMultipart?: boolean
 }
 
 export interface FileDownloadUrlOptions {

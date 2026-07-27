@@ -1,6 +1,6 @@
 {
   "name": "@jixi/react",
-  "version": "0.4.0",
+  "version": "0.5.1",
   "description": "React hooks and provider for Jixi — built on @jixi/js",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -26,7 +26,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@jixi/js": "*"
+    "@jixi/js": "^0.6.0"
   },
   "peerDependencies": {
     "react": ">=18.0.0"

@@ -9,7 +9,8 @@
     "test": "turbo test",
     "dev": "turbo dev",
     "clean": "turbo clean",
-    "typecheck": "turbo typecheck"
+    "typecheck": "turbo typecheck",
+    "publish": "node scripts/publish.mjs"
   },
   "devDependencies": {
     "tsup": "^8.0.0",

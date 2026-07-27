@@ -12,6 +12,7 @@ import type {
   FileChunkQuery,
   JixiFile,
   JixiFileChunk,
+  MoveFileInput,
   UpdateFileInput,
   UploadFileOptions,
   WriteFileInput,
@@ -122,6 +123,7 @@ export type JixiFilesResult = {
   write: (input: WriteFileInput) => Promise<JixiFile | null>
   upload: (fileId: string, file: Blob, options?: UploadFileOptions) => Promise<JixiFile | null>
   update: (fileId: string, input: UpdateFileInput) => Promise<JixiFile | null>
+  move: (fileId: string, input?: MoveFileInput) => Promise<JixiFile | null>
   remove: (fileId: string) => Promise<unknown>
   reset: () => void
 }
@@ -147,6 +149,7 @@ export type {
   FileChunkQuery,
   JixiFile,
   JixiFileChunk,
+  MoveFileInput,
   UpdateFileInput,
   UploadFileOptions,
   WriteFileInput,

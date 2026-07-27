@@ -14,9 +14,11 @@ import type {
   FileChunkSeekQuery,
   FileDownloadUrlOptions,
   FileFrameUrlOptions,
+  FileIngestWaitOptions,
   JixiFile,
   JixiFileChunk,
   JixiFileIngestEvent,
+  MoveFileInput,
   UpdateFileInput,
   UploadFileOptions,
   WriteFileInput,
@@ -257,19 +259,29 @@ export class JixiClient {
     file: Blob,
     options?: UploadFileOptions,
   ): Promise<JixiFile> {
+    if (shouldUseMultipartUpload(file, options)) {
+      return this._uploadFileMultipart(appId, fileId, file, 'upload', options)
+    }
     const form = new FormData()
     form.append('file', file, options?.filename ?? inferBlobName(file))
-    return this._requestRawJson(`/applications/${appId}/aiFiles/${fileId}/upload`, {
+    const uploaded = await this._requestRawJson<JixiFile>(`/applications/${appId}/aiFiles/${fileId}/upload`, {
       method: 'POST',
       body: form,
     }, `files:${appId}:upload`)
+    return this._maybeWaitForFileIngest(appId, fileId, uploaded, options)
   }
 
-  async uploadFileData(appId: string, fileId: string, fileData: string): Promise<JixiFile> {
-    return this._requestJson(`/applications/${appId}/aiFiles/${fileId}/uploadFileData`, {
+  async uploadFileData(
+    appId: string,
+    fileId: string,
+    fileData: string,
+    options?: FileIngestWaitOptions,
+  ): Promise<JixiFile> {
+    const uploaded = await this._requestJson<JixiFile>(`/applications/${appId}/aiFiles/${fileId}/uploadFileData`, {
       method: 'POST',
       body: JSON.stringify({ fileData }),
     }, `files:${appId}:uploadData`)
+    return this._maybeWaitForFileIngest(appId, fileId, uploaded, options)
   }
 
   async replaceFileContent(
@@ -278,19 +290,29 @@ export class JixiClient {
     file: Blob,
     options?: UploadFileOptions,
   ): Promise<JixiFile> {
+    if (shouldUseMultipartUpload(file, options)) {
+      return this._uploadFileMultipart(appId, fileId, file, 'replace', options)
+    }
     const form = new FormData()
     form.append('file', file, options?.filename ?? inferBlobName(file))
-    return this._requestRawJson(`/applications/${appId}/aiFiles/${fileId}/replaceContent`, {
+    const replaced = await this._requestRawJson<JixiFile>(`/applications/${appId}/aiFiles/${fileId}/replaceContent`, {
       method: 'POST',
       body: form,
     }, `files:${appId}:replace`)
+    return this._maybeWaitForFileIngest(appId, fileId, replaced, options)
   }
 
-  async replaceFileContentData(appId: string, fileId: string, fileData: string): Promise<JixiFile> {
-    return this._requestJson(`/applications/${appId}/aiFiles/${fileId}/replaceContentData`, {
+  async replaceFileContentData(
+    appId: string,
+    fileId: string,
+    fileData: string,
+    options?: FileIngestWaitOptions,
+  ): Promise<JixiFile> {
+    const replaced = await this._requestJson<JixiFile>(`/applications/${appId}/aiFiles/${fileId}/replaceContentData`, {
       method: 'POST',
       body: JSON.stringify({ fileData }),
     }, `files:${appId}:replaceData`)
+    return this._maybeWaitForFileIngest(appId, fileId, replaced, options)
   }
 
   async updateFile(appId: string, fileId: string, input: UpdateFileInput): Promise<JixiFile> {
@@ -298,6 +320,13 @@ export class JixiClient {
       method: 'PATCH',
       body: JSON.stringify(input),
     }, `file:${fileId}:update`)
+  }
+
+  async moveFile(appId: string, fileId: string, input: MoveFileInput = {}): Promise<JixiFile> {
+    return this._requestJson(`/applications/${appId}/aiFiles/${fileId}/move`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }, `file:${fileId}:move`)
   }
 
   async deleteFile(appId: string, fileId: string): Promise<unknown> {
@@ -574,6 +603,148 @@ export class JixiClient {
     }
   }
 
+  private async _uploadFileMultipart(
+    appId: string,
+    fileId: string,
+    file: Blob,
+    mode: 'upload' | 'replace',
+    options?: UploadFileOptions,
+  ): Promise<JixiFile> {
+    const filename = options?.filename ?? inferBlobName(file)
+    let key = ''
+    let uploadId = ''
+
+    try {
+      const start = await this._requestJson<{
+        key: string
+        uploadId: string
+        partSize: number
+      }>(
+        `/applications/${appId}/aiFiles/${fileId}/uploads/multipart/start`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            filename,
+            contentType: file.type || 'application/octet-stream',
+            mode,
+          }),
+        },
+        `files:${appId}:multipartStart`,
+      )
+
+      key = start.key
+      uploadId = start.uploadId
+      const partSize = start.partSize
+      const partCount = Math.ceil(file.size / partSize)
+      const uploadedParts: Array<{ partNumber: number; etag: string }> = []
+      const batchSize = 8
+
+      for (let firstPart = 1; firstPart <= partCount; firstPart += batchSize) {
+        const partNumbers = Array.from(
+          { length: Math.min(batchSize, partCount - firstPart + 1) },
+          (_, i) => firstPart + i,
+        )
+        const signed = await this._requestJson<{
+          urls: Array<{ partNumber: number; url: string }>
+        }>(
+          `/applications/${appId}/aiFiles/${fileId}/uploads/multipart/part-urls`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ key, uploadId, partNumbers }),
+          },
+          `files:${appId}:multipartPartUrls`,
+        )
+
+        const batch = await Promise.all(
+          signed.urls.map(async ({ partNumber, url }) => {
+            const startByte = (partNumber - 1) * partSize
+            const body = file.slice(startByte, Math.min(file.size, startByte + partSize))
+            const response = await fetch(url, { method: 'PUT', body })
+            if (!response.ok) {
+              throw new JixiError(
+                `Multipart upload part ${partNumber} failed: ${response.status} ${response.statusText}`,
+                response.status >= 500 ? 'server_error' : 'unknown',
+                { status: response.status, workflowName: `files:${appId}:multipartPart` },
+              )
+            }
+            const etag = response.headers.get('ETag') ?? response.headers.get('etag')
+            if (!etag) {
+              throw new JixiError(
+                `Multipart upload part ${partNumber} did not return an ETag`,
+                'unknown',
+                { workflowName: `files:${appId}:multipartPart` },
+              )
+            }
+            return { partNumber, etag }
+          }),
+        )
+        uploadedParts.push(...batch)
+      }
+
+      const completed = await this._requestJson<JixiFile>(
+        `/applications/${appId}/aiFiles/${fileId}/uploads/multipart/complete`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            key,
+            uploadId,
+            parts: uploadedParts.sort((a, b) => a.partNumber - b.partNumber),
+            mode,
+          }),
+        },
+        `files:${appId}:multipartComplete`,
+      )
+      return this._maybeWaitForFileIngest(appId, fileId, completed, options)
+    } catch (err) {
+      if (key && uploadId) {
+        await this._requestJson(
+          `/applications/${appId}/aiFiles/${fileId}/uploads/multipart`,
+          {
+            method: 'DELETE',
+            body: JSON.stringify({ key, uploadId }),
+          },
+          `files:${appId}:multipartAbort`,
+        ).catch(() => undefined)
+      }
+      throw err
+    }
+  }
+
+  private async _maybeWaitForFileIngest(
+    appId: string,
+    fileId: string,
+    file: JixiFile,
+    options?: FileIngestWaitOptions,
+  ): Promise<JixiFile> {
+    if (!options?.waitForIngest) return file
+    if (file.status === 'Ready') return file
+    if (file.status === 'Failed') {
+      throw new JixiError('File ingestion failed', 'server_error', {
+        workflowName: `file:${fileId}:waitForIngest`,
+      })
+    }
+
+    const timeoutMs = Math.max(0, options.waitTimeoutMs ?? 5 * 60 * 1000)
+    const pollIntervalMs = Math.max(1, options.waitPollIntervalMs ?? 2000)
+    const deadline = Date.now() + timeoutMs
+
+    while (Date.now() <= deadline) {
+      await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())))
+      const current = await this.getFile(appId, fileId)
+      if (current.status === 'Ready') return current
+      if (current.status === 'Failed') {
+        throw new JixiError('File ingestion failed', 'server_error', {
+          workflowName: `file:${fileId}:waitForIngest`,
+        })
+      }
+    }
+
+    throw new JixiError('File ingestion timed out', 'timeout', {
+      workflowName: `file:${fileId}:waitForIngest`,
+      durationMs: timeoutMs,
+    })
+  }
+
   private async _requestRawJson<T>(
     path: string,
     init: RequestInit,
@@ -636,6 +807,20 @@ function inferBlobName(file: Blob): string {
   return typeof (file as File).name === 'string' && (file as File).name
     ? (file as File).name
     : 'file'
+}
+
+function shouldUseMultipartUpload(file: Blob, options?: UploadFileOptions): boolean {
+  if (options?.forceMultipart) return true
+  const threshold = options?.multipartThresholdBytes ?? 250 * 1024 * 1024
+  if (file.size < threshold) return false
+  const filename = options?.filename ?? inferBlobName(file)
+  const name = filename.toLowerCase()
+  const type = file.type.toLowerCase()
+  return type.startsWith('video/') || name.endsWith('.mp4') || name.endsWith('.mov')
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 function queryString(params: URLSearchParams): string {

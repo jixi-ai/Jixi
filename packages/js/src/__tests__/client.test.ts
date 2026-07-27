@@ -427,6 +427,155 @@ describe('JixiClient file methods', () => {
     expect(init.body).toBeInstanceOf(FormData)
   })
 
+  it('waits for uploaded files to become Ready when requested', async () => {
+    const mockFetch = vi.fn()
+      .mockResolvedValueOnce(makeJsonResponse({
+        id: 'file-1',
+        name: 'a.txt',
+        type: 'File',
+        status: 'Processing',
+      }))
+      .mockResolvedValueOnce(makeJsonResponse({
+        id: 'file-1',
+        name: 'a.txt',
+        type: 'File',
+        status: 'Ready',
+      }))
+    vi.stubGlobal('fetch', mockFetch)
+
+    const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
+    await expect(client.uploadFile(
+      'app-1',
+      'file-1',
+      new Blob(['hello'], { type: 'text/plain' }),
+      { filename: 'a.txt', waitForIngest: true, waitPollIntervalMs: 1 },
+    )).resolves.toMatchObject({ id: 'file-1', status: 'Ready' })
+
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      'https://api.jixi.ai/applications/app-1/aiFiles/file-1/upload',
+    )
+    expect(mockFetch.mock.calls[1][0]).toBe(
+      'https://api.jixi.ai/applications/app-1/aiFiles/file-1',
+    )
+  })
+
+  it('uses hidden S3 multipart upload for large video blobs', async () => {
+    const s3PartResponse = new Response('', {
+      status: 200,
+      headers: { ETag: '"etag-1"' },
+    })
+    const mockFetch = vi.fn()
+      .mockResolvedValueOnce(makeJsonResponse({
+        key: 'data/app-1/multipart/file-1/video.mp4',
+        uploadId: 'upload-1',
+        partSize: 5,
+      }))
+      .mockResolvedValueOnce(makeJsonResponse({
+        urls: [{ partNumber: 1, url: 'https://s3.example/part-1' }],
+      }))
+      .mockResolvedValueOnce(s3PartResponse)
+      .mockResolvedValueOnce(makeJsonResponse({ id: 'file-1', name: 'video.mp4', type: 'File' }))
+    vi.stubGlobal('fetch', mockFetch)
+
+    const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
+    await client.uploadFile(
+      'app-1',
+      'file-1',
+      new Blob(['hello'], { type: 'video/mp4' }),
+      { filename: 'video.mp4', multipartThresholdBytes: 1 },
+    )
+
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      'https://api.jixi.ai/applications/app-1/aiFiles/file-1/uploads/multipart/start',
+    )
+    expect(mockFetch.mock.calls[1][0]).toBe(
+      'https://api.jixi.ai/applications/app-1/aiFiles/file-1/uploads/multipart/part-urls',
+    )
+    expect(mockFetch.mock.calls[2][0]).toBe('https://s3.example/part-1')
+    expect(mockFetch.mock.calls[2][1].method).toBe('PUT')
+    expect(mockFetch.mock.calls[3][0]).toBe(
+      'https://api.jixi.ai/applications/app-1/aiFiles/file-1/uploads/multipart/complete',
+    )
+    expect(JSON.parse(mockFetch.mock.calls[3][1].body as string).parts).toEqual([
+      { partNumber: 1, etag: '"etag-1"' },
+    ])
+  })
+
+  it('waits for multipart uploads to become Ready when requested', async () => {
+    const s3PartResponse = new Response('', {
+      status: 200,
+      headers: { ETag: '"etag-1"' },
+    })
+    const mockFetch = vi.fn()
+      .mockResolvedValueOnce(makeJsonResponse({
+        key: 'data/app-1/multipart/file-1/video.mp4',
+        uploadId: 'upload-1',
+        partSize: 5,
+      }))
+      .mockResolvedValueOnce(makeJsonResponse({
+        urls: [{ partNumber: 1, url: 'https://s3.example/part-1' }],
+      }))
+      .mockResolvedValueOnce(s3PartResponse)
+      .mockResolvedValueOnce(makeJsonResponse({
+        id: 'file-1',
+        name: 'video.mp4',
+        type: 'File',
+        status: 'Processing',
+      }))
+      .mockResolvedValueOnce(makeJsonResponse({
+        id: 'file-1',
+        name: 'video.mp4',
+        type: 'File',
+        status: 'Ready',
+      }))
+    vi.stubGlobal('fetch', mockFetch)
+
+    const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
+    await expect(client.uploadFile(
+      'app-1',
+      'file-1',
+      new Blob(['hello'], { type: 'video/mp4' }),
+      {
+        filename: 'video.mp4',
+        multipartThresholdBytes: 1,
+        waitForIngest: true,
+        waitPollIntervalMs: 1,
+      },
+    )).resolves.toMatchObject({ id: 'file-1', status: 'Ready' })
+
+    expect(mockFetch.mock.calls[4][0]).toBe(
+      'https://api.jixi.ai/applications/app-1/aiFiles/file-1',
+    )
+  })
+
+  it('moves files with destination and rename options', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(makeJsonResponse({
+      id: 'file-1',
+      name: 'renamed.txt',
+      type: 'File',
+      parent: 'folder-1',
+      folders: ['Cases'],
+    }))
+    vi.stubGlobal('fetch', mockFetch)
+
+    const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
+    await expect(client.moveFile('app-1', 'file-1', {
+      destinationParentId: 'folder-1',
+      name: 'renamed.txt',
+      overwrite: true,
+    })).resolves.toMatchObject({ id: 'file-1', parent: 'folder-1' })
+
+    const [url, init] = mockFetch.mock.calls[0]
+    expect(url).toBe('https://api.jixi.ai/applications/app-1/aiFiles/file-1/move')
+    expect(init.method).toBe('POST')
+    expect(init.headers.Authorization).toBe('Bearer jx')
+    expect(JSON.parse(init.body as string)).toEqual({
+      destinationParentId: 'folder-1',
+      name: 'renamed.txt',
+      overwrite: true,
+    })
+  })
+
   it('retries file requests with a fresh session token after 401', async () => {
     const provider = vi.fn()
       .mockResolvedValueOnce('tok-stale')

@@ -1,6 +1,6 @@
 {
   "name": "@jixi/node",
-  "version": "0.3.0",
+  "version": "0.4.1",
   "description": "Server-side Jixi client — session tokens, scoped permissions, signed requests, backend workflow execution",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -27,7 +27,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@jixi/js": "*"
+    "@jixi/js": "^0.6.0"
   },
   "devDependencies": {
     "@types/node": "^18.0.0",
