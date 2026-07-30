@@ -400,11 +400,15 @@ describe('JixiClient file methods', () => {
 
     const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
 
-    await expect(client.listFiles('app-1')).resolves.toHaveLength(1)
+    await expect(client.listFiles('app-1', {
+      metadata: { caseId: '1234', searchable: true },
+    })).resolves.toHaveLength(1)
     await expect(client.getFile('app-1', 'file-1')).resolves.toMatchObject({ id: 'file-1' })
     await expect(client.deleteFile('app-1', 'file-1')).resolves.toEqual({ deleted: true })
 
-    expect(mockFetch.mock.calls[0][0]).toBe('https://api.jixi.ai/applications/app-1/aiFiles')
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      'https://api.jixi.ai/applications/app-1/aiFiles?metadata.caseId=1234&metadata.searchable=true',
+    )
     expect(mockFetch.mock.calls[0][1].headers.Authorization).toBe('Bearer jx')
     expect(mockFetch.mock.calls[1][0]).toBe('https://api.jixi.ai/applications/app-1/aiFiles/file-1')
     expect(mockFetch.mock.calls[2][1].method).toBe('DELETE')
@@ -417,6 +421,7 @@ describe('JixiClient file methods', () => {
     const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
     await client.uploadFile('app-1', 'file-1', new Blob(['hello'], { type: 'text/plain' }), {
       filename: 'a.txt',
+      metadata: { department: 'HR', searchable: true },
     })
 
     const [url, init] = mockFetch.mock.calls[0]
@@ -425,6 +430,51 @@ describe('JixiClient file methods', () => {
     expect(init.headers.Authorization).toBe('Bearer jx')
     expect(init.headers['Content-Type']).toBeUndefined()
     expect(init.body).toBeInstanceOf(FormData)
+    expect(JSON.parse((init.body as FormData).get('metadata') as string)).toEqual({
+      department: 'HR',
+      searchable: true,
+    })
+  })
+
+  it('lists files and folder children with optional pagination', async () => {
+    const paged = {
+      items: [{ id: 'file-1', name: 'a.txt', type: 'File' }],
+      page: 2,
+      perPage: 5,
+      count: 12,
+      totalPages: 3,
+      hasNextPage: true,
+    }
+    const mockFetch = vi.fn()
+      .mockResolvedValueOnce(makeJsonResponse(paged))
+      .mockResolvedValueOnce(makeJsonResponse({ ...paged, page: 1, perPage: 10 }))
+      .mockResolvedValueOnce(makeJsonResponse({ ...paged, page: 3, perPage: 25 }))
+    vi.stubGlobal('fetch', mockFetch)
+
+    const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
+    await expect(client.listFiles('app-1', {
+      metadata: { searchable: true },
+      page: 2,
+      perPage: 5,
+    })).resolves.toMatchObject({ page: 2, perPage: 5 })
+    await expect(client.getFileChildren('app-1', 'folder-1', {
+      page: 1,
+      perPage: 10,
+    })).resolves.toMatchObject({ page: 1, perPage: 10 })
+    await expect(client.files.list({
+      page: 3,
+      perPage: 25,
+    })).resolves.toMatchObject({ page: 3, perPage: 25 })
+
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      'https://api.jixi.ai/applications/app-1/aiFiles?metadata.searchable=true&page=2&perPage=5',
+    )
+    expect(mockFetch.mock.calls[1][0]).toBe(
+      'https://api.jixi.ai/applications/app-1/aiFiles/children/folder-1?page=1&perPage=10',
+    )
+    expect(mockFetch.mock.calls[2][0]).toBe(
+      'https://api.jixi.ai/sdk/files?page=3&perPage=25',
+    )
   })
 
   it('waits for uploaded files to become Ready when requested', async () => {
@@ -482,12 +532,18 @@ describe('JixiClient file methods', () => {
       'app-1',
       'file-1',
       new Blob(['hello'], { type: 'video/mp4' }),
-      { filename: 'video.mp4', multipartThresholdBytes: 1 },
+      { filename: 'video.mp4', multipartThresholdBytes: 1, metadata: { sourceSystem: 'camera' } },
     )
 
     expect(mockFetch.mock.calls[0][0]).toBe(
       'https://api.jixi.ai/applications/app-1/aiFiles/file-1/uploads/multipart/start',
     )
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body as string)).toMatchObject({
+      filename: 'video.mp4',
+      contentType: 'video/mp4',
+      mode: 'upload',
+      metadata: { sourceSystem: 'camera' },
+    })
     expect(mockFetch.mock.calls[1][0]).toBe(
       'https://api.jixi.ai/applications/app-1/aiFiles/file-1/uploads/multipart/part-urls',
     )
@@ -574,6 +630,212 @@ describe('JixiClient file methods', () => {
       name: 'renamed.txt',
       overwrite: true,
     })
+  })
+
+  it('searches files with metadata as an optional pre-RAG filter', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(makeJsonResponse({
+      data: [{ text: 'match' }],
+      sources: [],
+    }))
+    vi.stubGlobal('fetch', mockFetch)
+
+    const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
+    await client.searchFiles('app-1', {
+      inputText: 'Summarize the lab results',
+      folderNames: ['MySubfolder'],
+      metadata: { equals: { searchable: true } },
+      maxResults: 5,
+      includeSources: true,
+    })
+
+    const [url, init] = mockFetch.mock.calls[0]
+    expect(url).toBe('https://api.jixi.ai/applications/app-1/search')
+    expect(JSON.parse(init.body as string)).toEqual({
+      inputText: 'Summarize the lab results',
+      folderNames: ['MySubfolder'],
+      metadata: { equals: { searchable: true } },
+      maxResults: 5,
+      includeSources: true,
+    })
+  })
+
+  it('finds files and folders for browse lookup without using RAG search', async () => {
+    const paged = {
+      items: [{ id: 'file-1', name: 'lab.pdf', type: 'File' }],
+      page: 1,
+      perPage: 10,
+      count: 1,
+      totalPages: 1,
+      hasNextPage: false,
+    }
+    const mockFetch = vi.fn()
+      .mockResolvedValueOnce(makeJsonResponse(paged))
+      .mockResolvedValueOnce(makeJsonResponse(paged))
+    vi.stubGlobal('fetch', mockFetch)
+
+    const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
+    await client.files.find({
+      query: 'lab',
+      fields: { fileName: true, metadata: true },
+      metadataKeys: ['patientId'],
+      page: 1,
+      perPage: 10,
+    })
+    await client.findFiles('app-1', {
+      query: 'Cases',
+      fields: { folderName: true },
+      types: ['Folder'],
+    })
+
+    expect(mockFetch.mock.calls[0][0]).toBe('https://api.jixi.ai/sdk/files/find')
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body as string)).toEqual({
+      query: 'lab',
+      fields: { fileName: true, metadata: true },
+      metadataKeys: ['patientId'],
+      page: 1,
+      perPage: 10,
+    })
+    expect(mockFetch.mock.calls[1][0]).toBe(
+      'https://api.jixi.ai/applications/app-1/aiFiles/find',
+    )
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body as string)).toEqual({
+      query: 'Cases',
+      fields: { folderName: true },
+      types: ['Folder'],
+    })
+  })
+
+  it('patches file metadata through app-scoped helpers', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(makeJsonResponse({
+      id: 'file-1',
+      name: 'a.txt',
+      type: 'File',
+      metadata: { searchable: true },
+    }))
+    vi.stubGlobal('fetch', mockFetch)
+
+    const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
+    await client.updateFileMetadata('app-1', 'file-1', {
+      set: { searchable: true },
+      unset: ['sourceSystem'],
+    })
+
+    const [url, init] = mockFetch.mock.calls[0]
+    expect(url).toBe('https://api.jixi.ai/applications/app-1/aiFiles/file-1/metadata')
+    expect(init.method).toBe('PATCH')
+    expect(JSON.parse(init.body as string)).toEqual({
+      set: { searchable: true },
+      unset: ['sourceSystem'],
+    })
+  })
+
+  it('uploads, writes, searches, and patches files through the SDK files namespace', async () => {
+    const mockFetch = vi.fn()
+      .mockResolvedValueOnce(makeJsonResponse([{ id: 'file-1', name: 'a.txt', type: 'File' }]))
+      .mockResolvedValueOnce(makeJsonResponse({ id: 'file-1', name: 'a.txt', type: 'File' }))
+      .mockResolvedValueOnce(makeJsonResponse({ id: 'file-2', name: 'b.txt', type: 'File' }))
+      .mockResolvedValueOnce(makeJsonResponse({ data: [], sources: [] }))
+      .mockResolvedValueOnce(makeJsonResponse({ id: 'file-1', name: 'a.txt', type: 'File' }))
+    vi.stubGlobal('fetch', mockFetch)
+
+    const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
+    await client.files.list({ metadata: { searchable: true } })
+    await client.files.upload(new Blob(['hello'], { type: 'text/plain' }), {
+      path: 'MyFolder/MySubfolder/a.txt',
+      allowOverwrite: true,
+      filename: 'a.txt',
+      metadata: { searchable: true },
+    })
+    await client.files.write({
+      path: 'MyFolder/MySubfolder/b.txt',
+      content: 'hello',
+      metadata: { searchable: true },
+    })
+    await client.files.search({
+      inputText: 'What changed?',
+      folderNames: ['MySubfolder'],
+      metadata: { equals: { searchable: true } },
+    })
+    await client.files.updateMetadata('file-1', {
+      set: { searchable: true },
+      unset: ['reviewed'],
+    })
+
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      'https://api.jixi.ai/sdk/files?metadata.searchable=true',
+    )
+
+    const uploadInit = mockFetch.mock.calls[1][1]
+    expect(mockFetch.mock.calls[1][0]).toBe('https://api.jixi.ai/sdk/files/upload')
+    expect((uploadInit.body as FormData).get('path')).toBe('MyFolder/MySubfolder/a.txt')
+    expect(JSON.parse((uploadInit.body as FormData).get('metadata') as string)).toEqual({
+      searchable: true,
+    })
+
+    expect(mockFetch.mock.calls[2][0]).toBe('https://api.jixi.ai/sdk/files/write')
+    expect(JSON.parse(mockFetch.mock.calls[2][1].body as string)).toEqual({
+      path: 'MyFolder/MySubfolder/b.txt',
+      content: 'hello',
+      metadata: { searchable: true },
+    })
+
+    expect(mockFetch.mock.calls[3][0]).toBe('https://api.jixi.ai/sdk/files/search')
+    expect(JSON.parse(mockFetch.mock.calls[3][1].body as string)).toEqual({
+      inputText: 'What changed?',
+      folderNames: ['MySubfolder'],
+      metadata: { equals: { searchable: true } },
+    })
+
+    expect(mockFetch.mock.calls[4][0]).toBe('https://api.jixi.ai/sdk/files/file-1/metadata')
+    expect(JSON.parse(mockFetch.mock.calls[4][1].body as string)).toEqual({
+      set: { searchable: true },
+      unset: ['reviewed'],
+    })
+  })
+
+  it('preserves metadata during SDK multipart uploads by path', async () => {
+    const s3PartResponse = new Response('', {
+      status: 200,
+      headers: { ETag: '"etag-1"' },
+    })
+    const mockFetch = vi.fn()
+      .mockResolvedValueOnce(makeJsonResponse({
+        file: { id: 'file-1', name: 'video.mp4', type: 'File' },
+        key: 'data/app-1/multipart/file-1/video.mp4',
+        uploadId: 'upload-1',
+        partSize: 5,
+      }))
+      .mockResolvedValueOnce(makeJsonResponse({
+        urls: [{ partNumber: 1, url: 'https://s3.example/part-1' }],
+      }))
+      .mockResolvedValueOnce(s3PartResponse)
+      .mockResolvedValueOnce(makeJsonResponse({ id: 'file-1', name: 'video.mp4', type: 'File' }))
+    vi.stubGlobal('fetch', mockFetch)
+
+    const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx' })
+    await client.files.upload(
+      new Blob(['hello'], { type: 'video/mp4' }),
+      {
+        path: 'MyFolder/MySubfolder/video.mp4',
+        multipartThresholdBytes: 1,
+        metadata: { searchable: true },
+      },
+    )
+
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      'https://api.jixi.ai/sdk/files/uploads/multipart/start',
+    )
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body as string)).toEqual({
+      path: 'MyFolder/MySubfolder/video.mp4',
+      contentType: 'video/mp4',
+      metadata: { searchable: true },
+    })
+    expect(mockFetch.mock.calls[1][0]).toBe(
+      'https://api.jixi.ai/sdk/files/file-1/uploads/multipart/part-urls',
+    )
+    expect(mockFetch.mock.calls[3][0]).toBe(
+      'https://api.jixi.ai/sdk/files/file-1/uploads/multipart/complete',
+    )
   })
 
   it('retries file requests with a fresh session token after 401', async () => {

@@ -192,6 +192,56 @@ export interface SessionFailedData {
 
 export type JixiFileType = 'File' | 'Folder'
 export type JixiFileStatus = 'Processing' | 'Ready' | 'Failed'
+export type FileCustomMetadataScalar = string | number | boolean | null
+export type FileCustomMetadataValue = FileCustomMetadataScalar | FileCustomMetadataScalar[]
+export type FileCustomMetadata = Record<string, FileCustomMetadataValue>
+
+export interface FileMetadataPatch {
+  set?: FileCustomMetadata
+  unset?: string[]
+}
+
+export interface FileMetadataSearchFilter {
+  equals?: Record<string, FileCustomMetadataScalar>
+  in?: Record<string, FileCustomMetadataScalar[]>
+  exists?: string[]
+}
+
+export interface ListFilesOptions {
+  metadata?: Record<string, FileCustomMetadataScalar>
+  page?: number
+  perPage?: number
+}
+
+export type PaginatedListFilesOptions = ListFilesOptions & (
+  | { page: number }
+  | { perPage: number }
+)
+
+export type PaginatedFilesResponse = {
+  items: JixiFile[]
+  page: number
+  perPage: number
+  count: number
+  totalPages: number
+  hasNextPage: boolean
+}
+
+export type FindFilesFields = {
+  fileName?: boolean
+  folderName?: boolean
+  metadata?: boolean
+}
+
+export interface FindFilesInput {
+  query: string
+  fields?: FindFilesFields
+  metadataKeys?: string[]
+  types?: JixiFileType[]
+  parentId?: string
+  page?: number
+  perPage?: number
+}
 
 export interface JixiFile {
   _id?: string
@@ -206,6 +256,7 @@ export interface JixiFile {
   status?: JixiFileStatus
   folders?: string[]
   source?: string
+  metadata?: FileCustomMetadata
   [key: string]: unknown
 }
 
@@ -217,16 +268,19 @@ export interface CreateFileInput {
   status?: JixiFileStatus
   size?: number
   folders?: string[]
+  metadata?: FileCustomMetadata
 }
 
 export type UpdateFileInput = Partial<CreateFileInput>
 
 export interface WriteFileInput {
   filePath: string
+  path?: string
   content: unknown
   allowOverwrite?: boolean
   fromUrl?: boolean
   waitForIngest?: boolean
+  metadata?: FileCustomMetadata
 }
 
 export interface MoveFileInput {
@@ -244,8 +298,32 @@ export interface FileIngestWaitOptions {
 
 export interface UploadFileOptions extends FileIngestWaitOptions {
   filename?: string
+  path?: string
+  filePath?: string
+  allowOverwrite?: boolean
+  metadata?: FileCustomMetadata
   multipartThresholdBytes?: number
   forceMultipart?: boolean
+}
+
+export interface WriteFileAtPathInput extends Omit<WriteFileInput, 'filePath'> {
+  path: string
+  filePath?: string
+}
+
+export interface SearchFilesInput {
+  inputText: string
+  folderNames?: string[]
+  fileNames?: string[]
+  filePaths?: string[]
+  fileIds?: string[]
+  maxResults?: number
+  minSimilarity?: number
+  fetchNeighbors?: number
+  includeSources?: boolean
+  rerank_compression?: boolean
+  graph?: Record<string, unknown>
+  metadata?: FileMetadataSearchFilter
 }
 
 export interface FileDownloadUrlOptions {

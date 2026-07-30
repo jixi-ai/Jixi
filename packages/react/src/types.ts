@@ -114,15 +114,62 @@ export type JixiAudioSessionEventsResult = {
 
 export type { AudioStreamEvent, AudioStreamOptions, EventStreamOptions }
 
+export type FileCustomMetadataScalar = string | number | boolean | null
+export type FileCustomMetadataValue = FileCustomMetadataScalar | FileCustomMetadataScalar[]
+export type FileCustomMetadata = Record<string, FileCustomMetadataValue>
+
+export interface FileMetadataPatch {
+  set?: FileCustomMetadata
+  unset?: string[]
+}
+
+export interface ListFilesOptions {
+  metadata?: Record<string, FileCustomMetadataScalar>
+  page?: number
+  perPage?: number
+}
+
+export type PaginatedListFilesOptions = ListFilesOptions & (
+  | { page: number }
+  | { perPage: number }
+)
+
+export type PaginatedFilesResponse = {
+  items: JixiFile[]
+  page: number
+  perPage: number
+  count: number
+  totalPages: number
+  hasNextPage: boolean
+}
+
+export type FindFilesFields = {
+  fileName?: boolean
+  folderName?: boolean
+  metadata?: boolean
+}
+
+export interface FindFilesInput {
+  query: string
+  fields?: FindFilesFields
+  metadataKeys?: string[]
+  types?: Array<'File' | 'Folder'>
+  parentId?: string
+  page?: number
+  perPage?: number
+}
+
 export type JixiFilesResult = {
   files: JixiFile[]
   isLoading: boolean
   error: JixiError | null
-  reload: () => Promise<JixiFile[] | null>
+  reload: (options?: ListFilesOptions) => Promise<JixiFile[] | PaginatedFilesResponse | null>
   create: (input: CreateFileInput) => Promise<JixiFile | null>
   write: (input: WriteFileInput) => Promise<JixiFile | null>
   upload: (fileId: string, file: Blob, options?: UploadFileOptions) => Promise<JixiFile | null>
   update: (fileId: string, input: UpdateFileInput) => Promise<JixiFile | null>
+  updateMetadata: (fileId: string, patch: FileMetadataPatch) => Promise<JixiFile | null>
+  find: (input: FindFilesInput) => Promise<PaginatedFilesResponse | null>
   move: (fileId: string, input?: MoveFileInput) => Promise<JixiFile | null>
   remove: (fileId: string) => Promise<unknown>
   reset: () => void

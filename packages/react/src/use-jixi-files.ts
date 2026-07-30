@@ -9,7 +9,19 @@ import type {
   WriteFileInput,
 } from '@jixi/js'
 import { useJixiClient } from './context'
-import type { JixiFilesResult } from './types'
+import type {
+  FileMetadataPatch,
+  FindFilesInput,
+  JixiFilesResult,
+  ListFilesOptions,
+  PaginatedFilesResponse,
+} from './types'
+
+type MetadataFileClient = {
+  listFiles(appId: string, options?: ListFilesOptions): Promise<JixiFile[] | PaginatedFilesResponse>
+  findFiles(appId: string, input: FindFilesInput): Promise<PaginatedFilesResponse>
+  updateFileMetadata(appId: string, fileId: string, patch: FileMetadataPatch): Promise<JixiFile>
+}
 
 export function useJixiFiles(appId: string): JixiFilesResult {
   const client = useJixiClient()
@@ -41,9 +53,12 @@ export function useJixiFiles(appId: string): JixiFilesResult {
     }
   }, [])
 
-  const reload = useCallback(async () => {
-    const result = await run(() => client.listFiles(appId))
-    if (result && mountedRef.current) setFiles(result)
+  const reload = useCallback(async (options?: ListFilesOptions) => {
+    const filesClient = client as unknown as MetadataFileClient
+    const result = await run(() =>
+      options === undefined ? filesClient.listFiles(appId) : filesClient.listFiles(appId, options)
+    )
+    if (result && mountedRef.current) setFiles(Array.isArray(result) ? result : result.items)
     return result
   }, [client, appId, run])
 
@@ -70,6 +85,20 @@ export function useJixiFiles(appId: string): JixiFilesResult {
     if (result) await reload()
     return result
   }, [client, appId, run, reload])
+
+  const updateMetadata = useCallback(async (fileId: string, patch: FileMetadataPatch) => {
+    const filesClient = client as unknown as MetadataFileClient
+    const result = await run(() => filesClient.updateFileMetadata(appId, fileId, patch))
+    if (result) await reload()
+    return result
+  }, [client, appId, run, reload])
+
+  const find = useCallback(async (input: FindFilesInput) => {
+    const filesClient = client as unknown as MetadataFileClient
+    const result = await run(() => filesClient.findFiles(appId, input))
+    if (result && mountedRef.current) setFiles(result.items)
+    return result
+  }, [client, appId, run])
 
   const move = useCallback(async (fileId: string, input: MoveFileInput = {}) => {
     const result = await run(() => client.moveFile(appId, fileId, input))
@@ -98,6 +127,8 @@ export function useJixiFiles(appId: string): JixiFilesResult {
     write,
     upload,
     update,
+    updateMetadata,
+    find,
     move,
     remove,
     reset,

@@ -10,17 +10,25 @@ import type {
   AudioStreamOptions,
   AudioStreamEvent,
   CreateFileInput,
+  FileCustomMetadata,
   FileChunkQuery,
   FileChunkSeekQuery,
   FileDownloadUrlOptions,
   FileFrameUrlOptions,
+  FindFilesInput,
   FileIngestWaitOptions,
+  FileMetadataPatch,
   JixiFile,
   JixiFileChunk,
   JixiFileIngestEvent,
+  ListFilesOptions,
   MoveFileInput,
+  PaginatedFilesResponse,
+  PaginatedListFilesOptions,
+  SearchFilesInput,
   UpdateFileInput,
   UploadFileOptions,
+  WriteFileAtPathInput,
   WriteFileInput,
 } from './types'
 import type { JixiStream } from './stream'
@@ -34,6 +42,20 @@ export interface FileEventStream extends AsyncIterable<JixiFileIngestEvent> {
   cancel(): void
 }
 
+export interface SdkFilesClient {
+  list(): Promise<JixiFile[]>
+  list(options: PaginatedListFilesOptions): Promise<PaginatedFilesResponse>
+  list(options?: ListFilesOptions): Promise<JixiFile[] | PaginatedFilesResponse>
+  get(fileId: string): Promise<JixiFile>
+  upload(file: Blob, options: UploadFileOptions & { path: string }): Promise<JixiFile>
+  write(input: WriteFileAtPathInput): Promise<JixiFile>
+  search<T = unknown>(input: SearchFilesInput): Promise<T>
+  find(input: FindFilesInput): Promise<PaginatedFilesResponse>
+  updateMetadata(fileId: string, patch: FileMetadataPatch): Promise<JixiFile>
+  setMetadata(fileId: string, metadata: FileCustomMetadata): Promise<JixiFile>
+  unsetMetadata(fileId: string, keys: string[]): Promise<JixiFile>
+}
+
 type AudioSessionResponse = {
   sessionId: string
   fileId: string
@@ -45,6 +67,7 @@ type AudioSessionResponse = {
 export class JixiClient {
   private readonly tokenManager: TokenManager
   private readonly config: JixiClientConfig
+  readonly files: SdkFilesClient
 
   constructor(config: JixiClientConfig = {}) {
     if (!config.apiKey && !config.sessionTokenProvider) {
@@ -54,6 +77,7 @@ export class JixiClient {
     }
     this.config = { ...config, baseUrl: config.baseUrl ?? 'https://api.jixi.ai' }
     this.tokenManager = new TokenManager(this.config)
+    this.files = this._createFilesClient()
   }
 
   async runWorkflow<TIn, TOut>(
@@ -215,8 +239,20 @@ export class JixiClient {
     }
   }
 
-  async listFiles(appId: string): Promise<JixiFile[]> {
-    return this._requestJson(`/applications/${appId}/aiFiles`, {
+  async listFiles(appId: string): Promise<JixiFile[]>
+  async listFiles(
+    appId: string,
+    options: PaginatedListFilesOptions,
+  ): Promise<PaginatedFilesResponse>
+  async listFiles(
+    appId: string,
+    options?: ListFilesOptions,
+  ): Promise<JixiFile[] | PaginatedFilesResponse>
+  async listFiles(
+    appId: string,
+    options?: ListFilesOptions,
+  ): Promise<JixiFile[] | PaginatedFilesResponse> {
+    return this._requestJson(`/applications/${appId}/aiFiles${listFilesQueryString(options)}`, {
       method: 'GET',
     }, `files:${appId}`)
   }
@@ -233,8 +269,23 @@ export class JixiClient {
     }, `files:${appId}:hierarchy`)
   }
 
-  async getFileChildren(appId: string, folderId: string): Promise<JixiFile[]> {
-    return this._requestJson(`/applications/${appId}/aiFiles/children/${folderId}`, {
+  async getFileChildren(appId: string, folderId: string): Promise<JixiFile[]>
+  async getFileChildren(
+    appId: string,
+    folderId: string,
+    options: PaginatedListFilesOptions,
+  ): Promise<PaginatedFilesResponse>
+  async getFileChildren(
+    appId: string,
+    folderId: string,
+    options?: ListFilesOptions,
+  ): Promise<JixiFile[] | PaginatedFilesResponse>
+  async getFileChildren(
+    appId: string,
+    folderId: string,
+    options?: ListFilesOptions,
+  ): Promise<JixiFile[] | PaginatedFilesResponse> {
+    return this._requestJson(`/applications/${appId}/aiFiles/children/${folderId}${listFilesQueryString(options)}`, {
       method: 'GET',
     }, `files:${appId}:children`)
   }
@@ -264,6 +315,7 @@ export class JixiClient {
     }
     const form = new FormData()
     form.append('file', file, options?.filename ?? inferBlobName(file))
+    if (options?.metadata) form.append('metadata', JSON.stringify(options.metadata))
     const uploaded = await this._requestRawJson<JixiFile>(`/applications/${appId}/aiFiles/${fileId}/upload`, {
       method: 'POST',
       body: form,
@@ -295,6 +347,7 @@ export class JixiClient {
     }
     const form = new FormData()
     form.append('file', file, options?.filename ?? inferBlobName(file))
+    if (options?.metadata) form.append('metadata', JSON.stringify(options.metadata))
     const replaced = await this._requestRawJson<JixiFile>(`/applications/${appId}/aiFiles/${fileId}/replaceContent`, {
       method: 'POST',
       body: form,
@@ -320,6 +373,27 @@ export class JixiClient {
       method: 'PATCH',
       body: JSON.stringify(input),
     }, `file:${fileId}:update`)
+  }
+
+  async updateFileMetadata(appId: string, fileId: string, patch: FileMetadataPatch): Promise<JixiFile> {
+    return this._requestJson(`/applications/${appId}/aiFiles/${fileId}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }, `file:${fileId}:metadata`)
+  }
+
+  async searchFiles<T = unknown>(appId: string, input: SearchFilesInput): Promise<T> {
+    return this._requestJson(`/applications/${appId}/search`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }, `files:${appId}:search`)
+  }
+
+  async findFiles(appId: string, input: FindFilesInput): Promise<PaginatedFilesResponse> {
+    return this._requestJson(`/applications/${appId}/aiFiles/find`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }, `files:${appId}:find`)
   }
 
   async moveFile(appId: string, fileId: string, input: MoveFileInput = {}): Promise<JixiFile> {
@@ -431,6 +505,86 @@ export class JixiClient {
       cancel: () => events.cancel(),
       [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](),
     }
+  }
+
+  private _createFilesClient(): SdkFilesClient {
+    const list = ((options?: ListFilesOptions) =>
+      this.listSdkFiles(options)) as SdkFilesClient['list']
+    return {
+      list,
+      get: (fileId) => this.getSdkFile(fileId),
+      upload: (file, options) => this.uploadFileAtPath(file, options),
+      write: (input) => this.writeFileAtPath(input),
+      search: (input) => this.searchSdkFiles(input),
+      find: (input) => this.findSdkFiles(input),
+      updateMetadata: (fileId, patch) => this.updateSdkFileMetadata(fileId, patch),
+      setMetadata: (fileId, metadata) => this.updateSdkFileMetadata(fileId, { set: metadata }),
+      unsetMetadata: (fileId, keys) => this.updateSdkFileMetadata(fileId, { unset: keys }),
+    }
+  }
+
+  async listSdkFiles(): Promise<JixiFile[]>
+  async listSdkFiles(
+    options: PaginatedListFilesOptions,
+  ): Promise<PaginatedFilesResponse>
+  async listSdkFiles(options?: ListFilesOptions): Promise<JixiFile[] | PaginatedFilesResponse>
+  async listSdkFiles(options?: ListFilesOptions): Promise<JixiFile[] | PaginatedFilesResponse> {
+    return this._requestJson(`/sdk/files${listFilesQueryString(options)}`, {
+      method: 'GET',
+    }, 'files:sdk')
+  }
+
+  async getSdkFile(fileId: string): Promise<JixiFile> {
+    return this._requestJson(`/sdk/files/${fileId}`, {
+      method: 'GET',
+    }, `files:sdk:${fileId}`)
+  }
+
+  async uploadFileAtPath(
+    file: Blob,
+    options: UploadFileOptions & { path: string },
+  ): Promise<JixiFile> {
+    if (shouldUseMultipartUpload(file, options)) {
+      return this._uploadFileAtPathMultipart(file, options)
+    }
+    const form = new FormData()
+    form.append('file', file, options.filename ?? inferBlobName(file))
+    form.append('path', options.path)
+    if (options.allowOverwrite !== undefined) form.append('allowOverwrite', String(options.allowOverwrite))
+    if (options.waitForIngest !== undefined) form.append('waitForIngest', String(options.waitForIngest))
+    if (options.metadata) form.append('metadata', JSON.stringify(options.metadata))
+    return this._requestRawJson<JixiFile>('/sdk/files/upload', {
+      method: 'POST',
+      body: form,
+    }, 'files:sdk:upload')
+  }
+
+  async writeFileAtPath(input: WriteFileAtPathInput): Promise<JixiFile> {
+    return this._requestJson('/sdk/files/write', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }, 'files:sdk:write')
+  }
+
+  async searchSdkFiles<T = unknown>(input: SearchFilesInput): Promise<T> {
+    return this._requestJson('/sdk/files/search', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }, 'files:sdk:search')
+  }
+
+  async findSdkFiles(input: FindFilesInput): Promise<PaginatedFilesResponse> {
+    return this._requestJson('/sdk/files/find', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }, 'files:sdk:find')
+  }
+
+  async updateSdkFileMetadata(fileId: string, patch: FileMetadataPatch): Promise<JixiFile> {
+    return this._requestJson(`/sdk/files/${fileId}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }, `files:sdk:${fileId}:metadata`)
   }
 
   private async _startAudioStreamWebSocket(appId: string, options?: AudioStreamOptions): Promise<AudioStream> {
@@ -627,6 +781,7 @@ export class JixiClient {
             filename,
             contentType: file.type || 'application/octet-stream',
             mode,
+            metadata: options?.metadata,
           }),
         },
         `files:${appId}:multipartStart`,
@@ -708,6 +863,146 @@ export class JixiClient {
       }
       throw err
     }
+  }
+
+  private async _uploadFileAtPathMultipart(
+    file: Blob,
+    options: UploadFileOptions & { path: string },
+  ): Promise<JixiFile> {
+    let fileId = ''
+    let key = ''
+    let uploadId = ''
+
+    try {
+      const start = await this._requestJson<{
+        file: JixiFile
+        key: string
+        uploadId: string
+        partSize: number
+      }>(
+        '/sdk/files/uploads/multipart/start',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            path: options.path,
+            contentType: file.type || 'application/octet-stream',
+            allowOverwrite: options.allowOverwrite,
+            metadata: options.metadata,
+          }),
+        },
+        'files:sdk:multipartStart',
+      )
+
+      fileId = String(start.file.id ?? start.file._id ?? '')
+      key = start.key
+      uploadId = start.uploadId
+      const partSize = start.partSize
+      const partCount = Math.ceil(file.size / partSize)
+      const uploadedParts: Array<{ partNumber: number; etag: string }> = []
+      const batchSize = 8
+
+      for (let firstPart = 1; firstPart <= partCount; firstPart += batchSize) {
+        const partNumbers = Array.from(
+          { length: Math.min(batchSize, partCount - firstPart + 1) },
+          (_, i) => firstPart + i,
+        )
+        const signed = await this._requestJson<{
+          urls: Array<{ partNumber: number; url: string }>
+        }>(
+          `/sdk/files/${fileId}/uploads/multipart/part-urls`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ key, uploadId, partNumbers }),
+          },
+          'files:sdk:multipartPartUrls',
+        )
+
+        const batch = await Promise.all(
+          signed.urls.map(async ({ partNumber, url }) => {
+            const startByte = (partNumber - 1) * partSize
+            const body = file.slice(startByte, Math.min(file.size, startByte + partSize))
+            const response = await fetch(url, { method: 'PUT', body })
+            if (!response.ok) {
+              throw new JixiError(
+                `Multipart upload part ${partNumber} failed: ${response.status} ${response.statusText}`,
+                response.status >= 500 ? 'server_error' : 'unknown',
+                { status: response.status, workflowName: 'files:sdk:multipartPart' },
+              )
+            }
+            const etag = response.headers.get('ETag') ?? response.headers.get('etag')
+            if (!etag) {
+              throw new JixiError(
+                `Multipart upload part ${partNumber} did not return an ETag`,
+                'unknown',
+                { workflowName: 'files:sdk:multipartPart' },
+              )
+            }
+            return { partNumber, etag }
+          }),
+        )
+        uploadedParts.push(...batch)
+      }
+
+      const completed = await this._requestJson<JixiFile>(
+        `/sdk/files/${fileId}/uploads/multipart/complete`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            key,
+            uploadId,
+            parts: uploadedParts.sort((a, b) => a.partNumber - b.partNumber),
+          }),
+        },
+        'files:sdk:multipartComplete',
+      )
+      return this._maybeWaitForSdkFileIngest(fileId, completed, options)
+    } catch (err) {
+      if (fileId && key && uploadId) {
+        await this._requestJson(
+          `/sdk/files/${fileId}/uploads/multipart`,
+          {
+            method: 'DELETE',
+            body: JSON.stringify({ key, uploadId }),
+          },
+          'files:sdk:multipartAbort',
+        ).catch(() => undefined)
+      }
+      throw err
+    }
+  }
+
+  private async _maybeWaitForSdkFileIngest(
+    fileId: string,
+    file: JixiFile,
+    options?: FileIngestWaitOptions,
+  ): Promise<JixiFile> {
+    if (!options?.waitForIngest) return file
+    if (file.status === 'Ready') return file
+    if (file.status === 'Failed') {
+      throw new JixiError('File ingestion failed', 'server_error', {
+        workflowName: `files:sdk:${fileId}:waitForIngest`,
+      })
+    }
+
+    const timeoutMs = Math.max(0, options.waitTimeoutMs ?? 5 * 60 * 1000)
+    const pollIntervalMs = Math.max(1, options.waitPollIntervalMs ?? 2000)
+    const deadline = Date.now() + timeoutMs
+
+    while (Date.now() <= deadline) {
+      await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())))
+      const current = await this.getSdkFile(fileId)
+      if (current.status === 'Ready') return current
+      if (current.status === 'Failed') {
+        throw new JixiError('File ingestion failed', 'server_error', {
+          workflowName: `files:sdk:${fileId}:waitForIngest`,
+        })
+      }
+    }
+
+    throw new JixiError('File ingestion timed out', 'timeout', {
+      workflowName: `files:sdk:${fileId}:waitForIngest`,
+      durationMs: timeoutMs,
+    })
   }
 
   private async _maybeWaitForFileIngest(
@@ -826,4 +1121,15 @@ function sleep(ms: number): Promise<void> {
 function queryString(params: URLSearchParams): string {
   const value = params.toString()
   return value ? `?${value}` : ''
+}
+
+function listFilesQueryString(options?: ListFilesOptions): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(options?.metadata ?? {})) {
+    if (value === null) continue
+    params.set(`metadata.${key}`, String(value))
+  }
+  if (options?.page !== undefined) params.set('page', String(options.page))
+  if (options?.perPage !== undefined) params.set('perPage', String(options.perPage))
+  return queryString(params)
 }
