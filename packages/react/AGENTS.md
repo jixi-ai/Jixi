@@ -49,6 +49,7 @@ const { run, data, isLoading, error, reset } = useJixiWorkflow<Payload, Result>(
 
 - `run(input)` — stable across renders (`useCallback`). Cancels any in-flight request before starting a new one.
 - `data` — `TOut | null`; set on success
+- `metadata` — `WorkflowResponse<TOut> | null`; includes the run ID, Loop completion, client-action requests and delivery warnings. Cleared when another run starts or on reset. See [workflow results](../../docs/workflow-results.md).
 - `isLoading` — `boolean`
 - `error` — `JixiError | null`
 - `reset()` — clears `data`, `error`, `isLoading` to initial state

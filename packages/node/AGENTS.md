@@ -32,6 +32,7 @@ Extends `JixiClient` from `@jixi/js`. All core runtime methods are inherited:
 
 ```ts
 runWorkflow<TIn, TOut>(workflowName, input, options?)
+runWorkflowWithMetadata<TIn, TOut>(workflowName, input, options?)
 runWorkflowStream<TIn>(workflowName, input, options?)
 getWorkflowRunEvents(workflowName, runId, options?)
 startAudioStream(appId, options?)

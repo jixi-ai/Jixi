@@ -14,7 +14,7 @@ vi.mock('@jixi/js', async (importOriginal) => {
   return {
     ...actual,
     JixiClient: vi.fn().mockImplementation(() => ({
-      runWorkflow: mockRunWorkflow,
+      runWorkflowWithMetadata: async (...args: unknown[]) => ({result: await mockRunWorkflow(...args)}),
     })),
   }
 })

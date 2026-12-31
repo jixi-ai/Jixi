@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { JixiError } from '@jixi/js'
-import type { RunWorkflowOptions } from '@jixi/js'
+import type { RunWorkflowOptions, WorkflowResponse } from '@jixi/js'
 import { useJixiClient } from './context'
 import type { JixiWorkflowResult } from './types'
 
@@ -10,6 +10,7 @@ export function useJixiWorkflow<TIn, TOut>(
 ): JixiWorkflowResult<TIn, TOut> {
   const client = useJixiClient()
   const [data, setData] = useState<TOut | null>(null)
+  const [metadata, setMetadata] = useState<WorkflowResponse<TOut> | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<JixiError | null>(null)
 
@@ -32,14 +33,16 @@ export function useJixiWorkflow<TIn, TOut>(
 
       setIsLoading(true)
       setError(null)
+      setMetadata(null)
 
       try {
-        const result = await client.runWorkflow<TIn, TOut>(workflowName, input, {
+        const result = await client.runWorkflowWithMetadata<TIn, TOut>(workflowName, input, {
           ...optionsRef.current,
           signal: ac.signal,
         })
         if (ac.signal.aborted) return
-        setData(result)
+        setData(result.result)
+        setMetadata(result)
         setIsLoading(false)
       } catch (err) {
         if (err instanceof JixiError && err.code === 'aborted') return
@@ -55,9 +58,10 @@ export function useJixiWorkflow<TIn, TOut>(
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
     setData(null)
+    setMetadata(null)
     setIsLoading(false)
     setError(null)
   }, [])
 
-  return { run, data, isLoading, error, reset }
+  return { run, data, metadata, isLoading, error, reset }
 }

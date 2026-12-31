@@ -82,7 +82,7 @@ describe('JixiClient constructor', () => {
 
 describe('JixiClient.runWorkflow', () => {
   it('posts to the correct URL and returns parsed result', async () => {
-    const mockFetch = vi.fn().mockResolvedValue(makeJsonResponse({ answer: 42 }))
+    const mockFetch = vi.fn().mockResolvedValue(makeJsonResponse({ result: { answer: 42 } }))
     vi.stubGlobal('fetch', mockFetch)
 
     const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx_pub_x' })
@@ -96,7 +96,7 @@ describe('JixiClient.runWorkflow', () => {
   })
 
   it('appends environment, versionId, draft query params when set', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeJsonResponse({})))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeJsonResponse({result:null})))
 
     const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx_pub_x' })
     await client.runWorkflow('foo', {}, { environment: 'staging', versionId: 'v2', draft: true })
@@ -108,7 +108,7 @@ describe('JixiClient.runWorkflow', () => {
   })
 
   it('omits unset query params', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeJsonResponse({})))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeJsonResponse({result:null})))
 
     const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', apiKey: 'jx_pub_x' })
     await client.runWorkflow('foo', {})
@@ -125,7 +125,7 @@ describe('JixiClient.runWorkflow', () => {
       .mockResolvedValueOnce('tok-fresh')
     const mockFetch = vi.fn()
       .mockResolvedValueOnce(makeErrorResponse(401))
-      .mockResolvedValueOnce(makeJsonResponse({ ok: true }))
+      .mockResolvedValueOnce(makeJsonResponse({ result: { ok: true } }))
     vi.stubGlobal('fetch', mockFetch)
 
     const client = new JixiClient({ baseUrl: 'https://api.jixi.ai', sessionTokenProvider: provider })

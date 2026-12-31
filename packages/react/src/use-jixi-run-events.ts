@@ -99,7 +99,7 @@ export function useJixiRunEvents(
             const failData = event.data as unknown as WorkflowFailedData
             setIsStreaming(false)
             setError(
-              new JixiError(failData.error, 'server_error', {
+              new JixiError(failData.error ?? failData.code ?? 'Workflow failed', 'server_error', {
                 workflowName,
                 durationMs: failData.durationMs,
               }),

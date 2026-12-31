@@ -1,8 +1,8 @@
 import { writable, derived } from 'svelte/store'
-import type { WorkflowResult } from '@jixi/js'
+import type { WorkflowResponse } from '@jixi/js'
 
 interface WorkflowState<T> {
-  data: WorkflowResult<T> | null
+  data: WorkflowResponse<T> | null
   loading: boolean
   error: Error | null
 }

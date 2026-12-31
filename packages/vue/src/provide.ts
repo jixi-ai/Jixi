@@ -1,9 +1,9 @@
 import { provide, inject } from 'vue'
-import { JixiClient, type JixiConfig } from '@jixi/js'
+import { JixiClient, type JixiClientConfig } from '@jixi/js'
 
 const JIXI_KEY = Symbol('jixi')
 
-export function provideJixi(config?: JixiConfig): JixiClient {
+export function provideJixi(config?: JixiClientConfig): JixiClient {
   const client = new JixiClient(config)
   provide(JIXI_KEY, client)
   return client
