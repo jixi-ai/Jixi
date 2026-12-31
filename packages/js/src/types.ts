@@ -31,6 +31,8 @@ export type WorkflowRunEventType =
   | 'step_failed'
   | 'workflow_message'
   | 'content_chunk'
+  | 'tool_activity'
+  | 'client_tool_invocation'
 
 export interface WorkflowRunEvent {
   type: WorkflowRunEventType
@@ -46,20 +48,75 @@ export interface WorkflowStartedData {
   appId: string
 }
 
-export interface WorkflowCompletedData {
-  result: unknown
-  durationMs: number
-  analytics: {
-    tokenCount?: number
-    cost?: number
-    model?: string
-  }
+export interface LoopIteration { actionId: string; iteration: number }
+export interface WorkflowCompletion {
+  outcome: 'input_needed'
+  actionId: string
+  iterationPath: LoopIteration[]
 }
 
-export interface WorkflowFailedData {
-  error: string
+/** An emitted client action is a request, not confirmation that it executed. */
+export interface ClientToolInvocation {
+  invocationId: string
+  toolCallId: string
+  integrationId: string
+  toolName: string
+  arguments: Record<string, unknown>
+  workflowId: string
+  runId: string
+  stepId: string
+}
+export interface ClientToolDeliveryWarning {
+  code: 'CLIENT_TOOL_LIVE_DELIVERY_FAILED'
+  invocationId: string
+  message: string
+}
+export interface ClientToolMetadata {
+  clientToolInvocations?: ClientToolInvocation[]
+  clientToolInvocationIds?: string[]
+  warnings?: ClientToolDeliveryWarning[]
+}
+
+/** Business output and run-control metadata remain separate. */
+export interface WorkflowResponse<T = unknown> extends ClientToolMetadata {
+  result: T
+  runId?: string
+  completion?: WorkflowCompletion
+  analytics?: Record<string, unknown>
+  accounting?: Record<string, unknown>
+  execution?: Record<string, unknown>
+}
+
+export interface WorkflowCompletedData extends ClientToolMetadata {
+  result?: unknown
+  completion?: WorkflowCompletion
+  responseMessageId?: string
+  durationMs?: number
+  analytics?: { tokenCount?: number; cost?: number; model?: string; [key: string]: unknown }
+}
+
+export interface WorkflowFailedData extends ClientToolMetadata {
+  error?: string
+  code?: string
   durationMs?: number
 }
+
+export interface LiveUpdateSource {
+  runId: string
+  workflowId: string
+  actionId?: string
+  occurrenceId?: string
+  iterationPath?: LoopIteration[]
+  toolCallId?: string
+}
+export interface ToolActivityData {
+  version: 1
+  source: LiveUpdateSource
+  tool?: Record<string, string>
+  state?: string
+  summary?: Record<string, string | number | boolean>
+}
+export interface ClientToolInvocationData { invocation: ClientToolInvocation }
 
 export interface StepStartedData {
   stepIndex: number
@@ -87,11 +144,20 @@ export interface StepFailedData {
 
 export interface WorkflowMessageData {
   message: string
-  stepIndex: number
-  actionType: string
+  stepIndex?: number
+  actionType?: string
+  messageId?: string
+  purpose?: 'progress'
+  source?: LiveUpdateSource
+  sourceName?: string
+  createdAt?: string
+  delivery?: 'recorded' | 'published' | 'unavailable'
+  version?: 1
+  responseGeneration?: number
 }
 
 export interface ContentChunkData {
+  messageId?: string
   stepIndex: number
   contentType: 'text' | 'audio'
   encoding: 'utf-8' | 'base64'

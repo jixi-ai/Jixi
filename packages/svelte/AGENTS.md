@@ -12,7 +12,7 @@ All wire protocol, SSE, auth, and error handling lives in `@jixi/js`. This packa
 
 Exported from `src/index.ts`.
 
-### `createJixiStore(config?: JixiConfig)`
+### `createJixiStore(config?: JixiClientConfig)`
 
 Creates a writable Svelte store whose value is a `JixiClient` instance.
 
@@ -42,9 +42,9 @@ const { state, loading, error, data } = workflowStore<ResultType>()
 - `state` — `Writable<WorkflowState<T>>` with shape `{ data, loading, error }`
 - `loading` — `Derived<boolean>`
 - `error` — `Derived<Error | null>`
-- `data` — `Derived<WorkflowResult<T> | null>`
+- `data` — `Derived<WorkflowResponse<T> | null>`
 
-Manage execution by updating `state` directly. There is no built-in `run()` function — call `JixiClient` methods and update `state` in your component.
+Use `client.runWorkflowWithMetadata` to obtain the response, then manage execution by updating `state` directly. Business output is `data.result`; Loop completion and client-action metadata remain alongside it. See [workflow results](../../docs/workflow-results.md). There is no built-in `run()` function — call `JixiClient` methods and update `state` in your component.
 
 ## For Streaming
 

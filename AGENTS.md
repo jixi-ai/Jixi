@@ -16,6 +16,10 @@ Jixi is an AI workflow platform. These packages are client SDKs that let browser
 
 **Critical rule:** Framework wrappers (`react`, `vue`, `svelte`, `node`) never re-implement wire protocol, SSE parsing, token management, or error handling. Those concerns live entirely in `@jixi/js`. If you're adding HTTP logic to a wrapper package, stop and put it in `@jixi/js` instead.
 
+## Workflow result contract
+
+`JixiClient.runWorkflow` returns native business data. `runWorkflowWithMetadata` returns the response envelope with Loop completion, client invocation requests and delivery warnings. Framework wrappers must use the core API and preserve that metadata without automatically executing client actions. See [workflow results](docs/workflow-results.md).
+
 ## Commands
 
 Run from repo root (`/Users/robertcornwall/Jixi/jixi/`):

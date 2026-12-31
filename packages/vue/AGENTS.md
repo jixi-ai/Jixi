@@ -12,7 +12,7 @@ All wire protocol, SSE, auth, and error handling lives in `@jixi/js`. This packa
 
 Exported from `src/index.ts`.
 
-### `provideJixi(config?: JixiConfig): JixiClient`
+### `provideJixi(config?: JixiClientConfig): JixiClient`
 
 Call once in a parent component (e.g. `App.vue`) to create a `JixiClient` and make it available to all descendants via Vue's `provide`/`inject`. Returns the client instance.
 
@@ -30,13 +30,13 @@ Convenience alias for `injectJixi()`. Returns the `JixiClient` for direct use.
 
 ### `useWorkflow<T>(payload: WorkflowPayload)`
 
-Non-streaming composable. Wraps `JixiClient.runWorkflow`.
+Non-streaming composable. Wraps `JixiClient.runWorkflowWithMetadata`. Read business output from `data.value.result`; completion and client-action metadata remain alongside it. See [workflow results](../../docs/workflow-results.md).
 
 ```ts
-const { data, loading, error, run } = useWorkflow<Result>(payload)
+const { data, loading, error, run } = useWorkflow<Result>({workflowName: 'work', input: payload})
 ```
 
-- `data` — `Ref<WorkflowResult<T> | null>`
+- `data` — `Ref<WorkflowResponse<T> | null>`
 - `loading` — `Ref<boolean>`
 - `error` — `Ref<Error | null>`
 - `run()` — executes the workflow

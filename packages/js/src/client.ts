@@ -7,6 +7,7 @@ import { AudioHttpStream } from './audio-http-stream'
 import type {
   JixiClientConfig,
   RunWorkflowOptions,
+  WorkflowResponse,
   AudioStreamOptions,
   AudioStreamEvent,
   CreateFileInput,
@@ -85,12 +86,24 @@ export class JixiClient {
     input: TIn,
     options?: RunWorkflowOptions
   ): Promise<TOut> {
+    return (await this.runWorkflowWithMetadata<TIn, TOut>(workflowName, input, options)).result
+  }
+
+  /** Keep completion, client-action requests and delivery warnings alongside business data. */
+  async runWorkflowWithMetadata<TIn, TOut>(
+    workflowName: string,
+    input: TIn,
+    options?: RunWorkflowOptions,
+  ): Promise<WorkflowResponse<TOut>> {
     let token = await this.tokenManager.getToken()
-    const url = this._buildUrl(`/wf/${workflowName}`, options)
+    // Request an explicit envelope so business objects containing `result` stay unambiguous.
+    const requestUrl = new URL(this._buildUrl(`/wf/${workflowName}`, options))
+    requestUrl.searchParams.set('analytics', '1')
+    const url = requestUrl.toString()
     const body = JSON.stringify(input)
 
     try {
-      return await _request<TOut>(url, { method: 'POST', body }, {
+      return await _request<WorkflowResponse<TOut>>(url, { method: 'POST', body }, {
         workflowName,
         timeoutMs: this.config.timeoutMs ?? 30_000,
         externalSignal: options?.signal,
@@ -100,7 +113,7 @@ export class JixiClient {
       if (err instanceof JixiError && err.code === 'auth_failed') {
         this.tokenManager.invalidate()
         token = await this.tokenManager.getToken()
-        return _request<TOut>(url, { method: 'POST', body }, {
+        return _request<WorkflowResponse<TOut>>(url, { method: 'POST', body }, {
           workflowName,
           timeoutMs: this.config.timeoutMs ?? 30_000,
           externalSignal: options?.signal,

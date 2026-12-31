@@ -10,6 +10,7 @@ export { useJixiFiles } from './use-jixi-files'
 export { useJixiFile } from './use-jixi-file'
 export { useJixiFileChunks } from './use-jixi-file-chunks'
 export type {
+  WorkflowResponse,
   JixiProviderProps,
   JixiWorkflowResult,
   JixiStreamResult,

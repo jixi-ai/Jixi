@@ -2,6 +2,7 @@ import type {
   JixiError,
   EventStreamOptions,
   RunWorkflowOptions,
+  WorkflowResponse,
   WorkflowRunEvent,
   WorkflowRunEventType,
   ContentChunkData,
@@ -32,6 +33,7 @@ export type JixiProviderProps = {
 export type JixiWorkflowResult<TIn, TOut> = {
   run: (input: TIn) => Promise<void>
   data: TOut | null
+  metadata: WorkflowResponse<TOut> | null
   isLoading: boolean
   error: JixiError | null
   reset: () => void
@@ -80,7 +82,7 @@ export type JixiTextStreamResult<TIn> = {
   cancel: () => void
 }
 
-export type { RunWorkflowOptions, WorkflowRunEvent, WorkflowRunEventType, ContentChunkData }
+export type { WorkflowResponse, RunWorkflowOptions, WorkflowRunEvent, WorkflowRunEventType, ContentChunkData }
 
 export type JixiAudioStreamResult = {
   start: () => Promise<void>

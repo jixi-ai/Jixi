@@ -16,6 +16,7 @@ Exported from `src/index.ts`. Do not add new exports without updating the index.
 class JixiClient {
   constructor(config: JixiClientConfig)
   runWorkflow<TIn, TOut>(name: string, input: TIn, options?: RunWorkflowOptions): Promise<TOut>
+  runWorkflowWithMetadata<TIn, TOut>(name: string, input: TIn, options?: RunWorkflowOptions): Promise<WorkflowResponse<TOut>>
   runWorkflowStream<TIn>(name: string, input: TIn, options?: RunWorkflowOptions): Promise<JixiStream>
   getWorkflowRunEvents(name: string, runId: string, options?: RunWorkflowOptions & EventStreamOptions): Promise<JixiStream>
   startAudioStream(appId: string, options?: AudioStreamOptions): Promise<AudioStream | AudioHttpStream>
@@ -34,7 +35,8 @@ class JixiClient {
 }
 ```
 
-- **`runWorkflow`** — synchronous execution; waits for the full workflow result. `POST /wf/:name`.
+- **`runWorkflow`** — synchronous execution; returns the native business result from `POST /wf/:name`.
+- **`runWorkflowWithMetadata`** — returns `{result, runId?, completion?, clientToolInvocations?, warnings?, analytics?}`. Use it for Loop input requests or client actions. Both methods request the explicit response envelope with `analytics=1`; business objects containing a `result` field remain unchanged. See [workflow results](../../docs/workflow-results.md).
 - **`runWorkflowStream`** — streaming execution via 2-step SSE protocol. Returns a `JixiStream`.
 - **`getWorkflowRunEvents`** — attaches to an existing workflow run SSE stream and replays buffered events.
 - **`startAudioStream`** — opens a live audio streaming session. Defaults to WebSocket; can use HTTP/SSE with `transport: 'http'` or startup fallback with `transport: 'auto'`.
